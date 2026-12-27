@@ -1,12 +1,34 @@
 {
   "name": "fajrpath-hifz",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Offline Quran memorization tracking and page-based spaced review",
   "license": "MIT",
   "type": "module",
   "exports": {
-    "types": "./dist/index.d.ts",
-    "default": "./dist/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./navigation": {
+      "types": "./dist/navigation.d.ts",
+      "default": "./dist/navigation.js"
+    },
+    "./lessons": {
+      "types": "./dist/lessons.d.ts",
+      "default": "./dist/lessons.js"
+    },
+    "./night": {
+      "types": "./dist/night.d.ts",
+      "default": "./dist/night.js"
+    },
+    "./reminders": {
+      "types": "./dist/reminders.d.ts",
+      "default": "./dist/reminders.js"
+    },
+    "./streaks": {
+      "types": "./dist/streaks.d.ts",
+      "default": "./dist/streaks.js"
+    }
   },
   "files": [
     "dist",
@@ -14,10 +36,15 @@
   ],
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test.mjs",
+    "test": "npm run build && node --test test.mjs modules.test.mjs",
     "prepack": "npm test"
   },
   "devDependencies": {
     "typescript": "6.0.3"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crafthitman/fajrpath-hifz.git"
+  },
+  "homepage": "https://github.com/crafthitman/fajrpath-hifz#readme"
 }

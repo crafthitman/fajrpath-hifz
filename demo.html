@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hifz practice · Fajr Path</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:920px;padding:5vw 22px;background:#f6f4ec;color:#123d36;font:16px/1.55 system-ui}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:inherit}header{border-bottom:1px solid #ccd5ca;padding-bottom:18px}strong,small{letter-spacing:.12em;text-transform:uppercase;font-size:12px;font-weight:700}
+h1,h2{font:normal 48px/1.1 Georgia;margin:30px 0 10px}h2{font-size:28px;margin:0 0 14px}p{margin:8px 0 20px}
+section{background:white;padding:clamp(16px,4vw,32px);border-radius:20px;margin:20px 0}
+button,input{font:inherit;color:inherit;border:1px solid #bacdc4;background:white;padding:10px 14px;border-radius:10px;cursor:pointer}button:hover{border-color:#123d36}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],.primary{background:#12634f;color:white}
+#grid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:16px 0}#grid button{padding:14px 0}#grid button:nth-child(n+7){margin-top:6px}
+aside{background:#103e35;color:#fff;border-radius:14px;padding:20px;margin:22px 0 0}aside small{color:#c7e6ad}
+#status{font-size:20px}input[type=range]{width:100%;accent-color:#12634f;padding:0}footer{font-size:14px}label{display:grid;gap:6px}
+@media(max-width:520px){h1{font-size:38px}.row{gap:8px}button{padding:9px}}
+</style>
+<header><strong>◈ &nbsp; Fajr Path &nbsp; / &nbsp; Hifz</strong><a href="https://github.com/crafthitman/fajrpath-hifz">View source ↗</a></header>
+<h1>Plan a memorization session</h1>
+<p>Try two sample pages with six verses each. All data stays in this tab and resets on reload.</p>
+<section>
+<div class="row"><h2>What do you know?</h2><button id="reset">Reset example</button></div>
+<p>Tap a verse to mark it learned or remove it. Each row is a page segment.</p>
+<div id="grid"></div>
+<div class="row"><b id="total"></b><span id="run"></span></div>
+<hr style="border:0;border-top:1px solid #ddd;margin:24px 0">
+<label>Lesson target <output id="target"></output><input id="size" type="range" min="5" max="45" step="5" value="20"></label>
+<div class="row"><span id="lesson"></span><button class="primary" id="learnBtn">Learn lesson</button></div>
+<aside><div class="row"><small id="date"></small><button id="advance" style="color:#123d36">Next day →</button></div>
+<div aria-live="polite"><p id="status"></p></div>
+<div class="row" id="ratings"><button data-rate="notYet">Not yet</button><button data-rate="slips">Some slips</button><button data-rate="sure">Confident</button></div>
+</aside></section>
+<section><h2>Night planner</h2><p>Enter example times on consecutive dates. This simulation uses a fixed UTC offset.</p>
+<div class="row"><label>Maghrib<input type="time" id="sunset" value="18:00"></label><label>Next Fajr<input type="time" id="dawn" value="06:00"></label></div>
+<p id="night" aria-live="polite"></p></section>
+<footer>Fajr Path Hifz · 0.2.0 <a href="https://github.com/crafthitman/fajrpath-hifz/issues/new">Report an issue ↗</a></footer>
+<script>
+'use strict'
+/* LIBRARY */
+const el=id=>document.getElementById(id)
+let records,day,days,lesson,queue
+const knownAt=n=>records[n<=6?1:2].known.some(([a,b])=>a<=n&&n<=b)
+function change(span,remove=false){
+ for(const {segment,range} of splitPages(span,[6,12])){
+  records[segment]=remove?forget(records[segment],range):learn(records[segment],range,day)
+ }
+ if(!remove)days.push(day)
+ render()
+}
+function render(){
+ let count=0
+ for(const b of el('grid').children){
+  const yes=knownAt(+b.textContent)
+  count+=Number(yes)
+  b.setAttribute('aria-pressed',yes)
+ }
+ el('total').textContent=count+' / 12 learned'
+ el('run').textContent='Practice streak · '+streaks(days,day).current+' d'
+ const target=+el('size').value
+ el('target').textContent=target+' words'
+ lesson=nextLesson([6,8,5,10,7,6,9,7,5,8,9,6],[6,12],Object.values(records).flatMap(r=>r.known),target)
+ el('lesson').textContent=lesson?'Next lesson · '+lesson.join('–'):'All verses learned'
+ el('learnBtn').disabled=!lesson
+ queue=waiting(records,day)
+ el('date').textContent='Review · '+day
+ const due=Object.values(records).map(x=>x.due).filter(Boolean).sort()[0]
+ el('status').textContent=queue.length?'Rate verses '+queue[0].known.map(r=>r.join('–')).join(', '):due?'Next review on '+due:'Learn a verse to start.'
+ for(const b of el('ratings').children)b.disabled=!queue.length
+}
+function resetDemo(){
+ day='2027-01-01'; days=[]; records={1:empty(),2:empty()};el('size').value=20;change([1,3])
+}
+for(let n=1;n<=12;n++){
+ const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-label','Verse '+n)
+ b.onclick=()=>change([n,n],knownAt(n));el('grid').append(b)
+}
+el('advance').onclick=()=>{day=shift(day,1);render()}
+el('learnBtn').onclick=()=>change(lesson)
+el('size').oninput=render
+el('reset').onclick=resetDemo
+for(const b of el('ratings').children)b.onclick=()=>{
+ const id=queue[0].id
+ records[id]=review(records[id],b.dataset.rate,day);days.push(day);render()
+}
+function showNight(){
+ try{
+ const start=new Date('2027-01-01T'+el('sunset').value+'Z'),end=new Date('2027-01-02T'+el('dawn').value+'Z')
+ const {lastThird}=nightWindow(start,end)
+ const at=reminders({Fajr:end},{Fajr:-15})[0].at
+ const fmt=d=>d.toISOString().slice(11,16)
+ el('night').textContent='Last third begins at '+fmt(lastThird)+' · Fajr reminder at '+fmt(at)+' (15 min early)'
+ }catch{el('night').textContent='Enter both times with Fajr earlier on the clock than Maghrib.'}
+}
+el('sunset').oninput=el('dawn').oninput=showNight
+resetDemo();showNight()
+</script></html>

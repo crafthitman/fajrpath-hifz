@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hifz practice · Fajr Path</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:920px;padding:5vw 22px;background:#f6f4ec;color:#123d36;font:16px/1.55 system-ui}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:inherit}header{border-bottom:1px solid #ccd5ca;padding-bottom:18px}strong,small{letter-spacing:.12em;text-transform:uppercase;font-size:12px;font-weight:700}
+h1,h2{font:normal 48px/1.1 Georgia;margin:30px 0 10px}h2{font-size:28px;margin:0 0 14px}p{margin:8px 0 20px}
+section{background:white;padding:clamp(16px,4vw,32px);border-radius:20px;margin:20px 0}
+button,input{font:inherit;color:inherit;border:1px solid #bacdc4;background:white;padding:10px 14px;border-radius:10px;cursor:pointer}button:hover{border-color:#123d36}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],.primary{background:#12634f;color:white}
+#grid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:16px 0}#grid button{padding:14px 0}#grid button:nth-child(n+7){margin-top:6px}
+aside{background:#103e35;color:#fff;border-radius:14px;padding:20px;margin:22px 0 0}aside small{color:#c7e6ad}
+#status{font-size:20px}input[type=range]{width:100%;accent-color:#12634f;padding:0}footer{font-size:14px}label{display:grid;gap:6px}
+@media(max-width:520px){h1{font-size:38px}.row{gap:8px}button{padding:9px}}
+</style>
+<header><strong>◈ &nbsp; Fajr Path &nbsp; / &nbsp; Hifz</strong><a href="https://github.com/crafthitman/fajrpath-hifz">View source ↗</a></header>
+<h1>Plan a memorization session</h1>
+<p>Try two sample pages with six verses each. All data stays in this tab and resets on reload.</p>
+<section>
+<div class="row"><h2>What do you know?</h2><button id="reset">Reset example</button></div>
+<p>Tap a verse to mark it learned or remove it. Each row is a page segment.</p>
+<div id="grid"></div>
+<div class="row"><b id="total"></b><span id="run"></span></div>
+<hr style="border:0;border-top:1px solid #ddd;margin:24px 0">
+<label>Lesson target <output id="target"></output><input id="size" type="range" min="5" max="45" step="5" value="20"></label>
+<div class="row"><span id="lesson"></span><button class="primary" id="learnBtn">Learn lesson</button></div>
+<aside><div class="row"><small id="date"></small><button id="advance" style="color:#123d36">Next day →</button></div>
+<div aria-live="polite"><p id="status"></p></div>
+<div class="row" id="ratings"><button data-rate="notYet">Not yet</button><button data-rate="slips">Some slips</button><button data-rate="sure">Confident</button></div>
+</aside></section>
+<section><h2>Night planner</h2><p>Enter example times on consecutive dates. This simulation uses a fixed UTC offset.</p>
+<div class="row"><label>Maghrib<input type="time" id="sunset" value="18:00"></label><label>Next Fajr<input type="time" id="dawn" value="06:00"></label></div>
+<p id="night" aria-live="polite"></p></section>
+<footer>Fajr Path Hifz · 0.2.0 <a href="https://github.com/crafthitman/fajrpath-hifz/issues/new">Report an issue ↗</a></footer>
+<script>
+'use strict'
+const REST_DAYS = Object.freeze([1, 3, 7, 14, 30]);
+function empty() { return { known: [], step: 0, due: null }; }
+function shift(day, days) {
+    const date = new Date(day + 'T00:00:00Z');
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day)
+        throw new RangeError('Expected YYYY-MM-DD');
+    date.setUTCDate(date.getUTCDate() + days);
+    if (date.getUTCFullYear() > 9999)
+        throw new RangeError('Date overflow');
+    return date.toISOString().slice(0, 10);
+}
+function validate([a, b]) {
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 1 || b < a)
+        throw new RangeError('Expected an inclusive positive verse range');
+}
+/** Keep a separate progress record for each surah and page segment. */
+function learn(state, span, today) {
+    validate(span);
+    const known = addRange(state.known, span);
+    return { known, step: 0, due: shift(today, 1) };
+}
+function forget(state, span) {
+    validate(span);
+    const known = removeRange(state.known, span);
+    return known.length ? { ...state, known } : empty();
+}
+function review(state, verdict, today) {
+    if (!state.known.length)
+        throw new Error('Learn a passage first');
+    if (!['sure', 'slips', 'notYet'].includes(verdict))
+        throw new TypeError('Unknown verdict');
+    const step = verdict === 'sure' ? Math.min(state.step + 1, REST_DAYS.length - 1)
+        : verdict === 'slips' ? Math.max(state.step - 1, 0) : 0;
+    return { ...state, step, due: shift(today, REST_DAYS[step]) };
+}
+function waiting(records, today) {
+    shift(today, 0);
+    return Object.entries(records).filter(([, p]) => p.due !== null && p.due <= today)
+        .sort(([, a], [, b]) => a.due.localeCompare(b.due))
+        .map(([id, p]) => ({ id, known: p.known }));
+}
+function addRange(ranges, [from, to]) {
+    const out = [];
+    let joined = [from, to];
+    for (const range of ranges) {
+        if (range[1] < joined[0] - 1 || range[0] > joined[1] + 1)
+            out.push(range);
+        else
+            joined = [Math.min(joined[0], range[0]), Math.max(joined[1], range[1])];
+    }
+    return [...out, joined].sort((a, b) => a[0] - b[0]);
+}
+function removeRange(ranges, [from, to]) {
+    return ranges.flatMap(([a, b]) => [[a, Math.min(b, from - 1)], [Math.max(a, to + 1), b]]).filter(([a, b], i, all) => a <= b && all.findIndex((r) => r[0] === a && r[1] === b) === i);
+}
+
+function positive(n) {
+    if (!Number.isSafeInteger(n) || n < 1)
+        throw new RangeError('Positive integer required');
+}
+/** End verses for consecutive page segments within a single surah. */
+function splitPages([first, last], ends) {
+    positive(first);
+    positive(last);
+    if (first > last || !ends.length || last > ends[ends.length - 1])
+        throw new RangeError('Outside layout');
+    const out = [];
+    let start = 1;
+    for (const [i, end] of ends.entries()) {
+        positive(end);
+        if (end < start)
+            throw new RangeError('Page ends must increase');
+        if (start <= last && end >= first)
+            out.push({ segment: i + 1, range: [Math.max(first, start), Math.min(last, end)] });
+        start = end + 1;
+    }
+    return out;
+}
+
+
+/** One word count per verse, indexed from verse 1 at offset 0. */
+function nextLesson(words, ends, known, target = 30, cursor = 1) {
+    positive(target);
+    positive(cursor);
+    words.forEach(positive);
+    if (cursor > words.length || ends.at(-1) !== words.length)
+        throw new RangeError('Layout mismatch');
+    const pages = splitPages([1, words.length], ends);
+    for (const r of known)
+        splitPages(r, ends);
+    const learned = (v) => known.some(([a, b]) => a <= v && v <= b);
+    let from = cursor;
+    for (let i = 0; learned(from); i++) {
+        if (i >= words.length - 1)
+            return null;
+        from = from % words.length + 1;
+    }
+    const end = pages.find(p => p.range[1] >= from).range[1];
+    let to = from, sum = words[from - 1];
+    while (to < end && !learned(to + 1) && sum + words[to] / 2 <= target)
+        sum += words[to++];
+    let tail = to;
+    while (tail < end && !learned(tail + 1))
+        tail++;
+    if (words.slice(to, tail).reduce((a, b) => a + b, 0) <= target / 3)
+        to = tail;
+    return [from, to];
+}
+
+/** Caller supplies local prayer times as absolute instants, including next-day Fajr. */
+function nightWindow(maghrib, fajr) {
+    const start = maghrib.getTime(), duration = fajr.getTime() - start;
+    if (!(duration > 0 && duration <= 86400000))
+        throw new RangeError('Expected the next Fajr');
+    return { middle: new Date(start + duration / 2), lastThird: new Date(start + duration * 2 / 3) };
+}
+
+function reminders(times, offsets = {}, after) {
+    if (after && !Number.isFinite(after.getTime()))
+        throw new RangeError('Invalid cutoff');
+    return Object.entries(times).map(([name, time]) => {
+        const minutes = Object.hasOwn(offsets, name) ? offsets[name] : 0;
+        const at = new Date(time.getTime() + minutes * 60000);
+        if (!Number.isSafeInteger(minutes) || !Number.isFinite(at.getTime()))
+            throw new RangeError('Invalid time or offset');
+        return { name, at };
+    }).filter(x => !after || x.at > after).sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+function ordinal(day) {
+    const d = new Date(day + 'T00:00:00Z');
+    if (!Number.isFinite(+d) || d.toISOString().slice(0, 10) !== day)
+        throw new RangeError('Expected YYYY-MM-DD');
+    return +d / 86400000;
+}
+/** A day still in progress does not break yesterday's streak. */
+function streaks(days, today) {
+    const now = ordinal(today);
+    const dates = [...new Set(days.map(ordinal))].filter(d => d <= now).sort((a, b) => a - b);
+    let run = 0, best = 0, previous = -Infinity;
+    for (const d of dates) {
+        run = d === previous + 1 ? run + 1 : 1;
+        best = Math.max(run, best);
+        previous = d;
+    }
+    return { current: previous >= now - 1 ? run : 0, best };
+}
+
+const el=id=>document.getElementById(id)
+let records,day,days,lesson,queue
+const knownAt=n=>records[n<=6?1:2].known.some(([a,b])=>a<=n&&n<=b)
+function change(span,remove=false){
+ for(const {segment,range} of splitPages(span,[6,12])){
+  records[segment]=remove?forget(records[segment],range):learn(records[segment],range,day)
+ }
+ if(!remove)days.push(day)
+ render()
+}
+function render(){
+ let count=0
+ for(const b of el('grid').children){
+  const yes=knownAt(+b.textContent)
+  count+=Number(yes)
+  b.setAttribute('aria-pressed',yes)
+ }
+ el('total').textContent=count+' / 12 learned'
+ el('run').textContent='Practice streak · '+streaks(days,day).current+' d'
+ const target=+el('size').value
+ el('target').textContent=target+' words'
+ lesson=nextLesson([6,8,5,10,7,6,9,7,5,8,9,6],[6,12],Object.values(records).flatMap(r=>r.known),target)
+ el('lesson').textContent=lesson?'Next lesson · '+lesson.join('–'):'All verses learned'
+ el('learnBtn').disabled=!lesson
+ queue=waiting(records,day)
+ el('date').textContent='Review · '+day
+ const due=Object.values(records).map(x=>x.due).filter(Boolean).sort()[0]
+ el('status').textContent=queue.length?'Rate verses '+queue[0].known.map(r=>r.join('–')).join(', '):due?'Next review on '+due:'Learn a verse to start.'
+ for(const b of el('ratings').children)b.disabled=!queue.length
+}
+function resetDemo(){
+ day='2027-01-01'; days=[]; records={1:empty(),2:empty()};el('size').value=20;change([1,3])
+}
+for(let n=1;n<=12;n++){
+ const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-label','Verse '+n)
+ b.onclick=()=>change([n,n],knownAt(n));el('grid').append(b)
+}
+el('advance').onclick=()=>{day=shift(day,1);render()}
+el('learnBtn').onclick=()=>change(lesson)
+el('size').oninput=render
+el('reset').onclick=resetDemo
+for(const b of el('ratings').children)b.onclick=()=>{
+ const id=queue[0].id
+ records[id]=review(records[id],b.dataset.rate,day);days.push(day);render()
+}
+function showNight(){
+ try{
+ const start=new Date('2027-01-01T'+el('sunset').value+'Z'),end=new Date('2027-01-02T'+el('dawn').value+'Z')
+ const {lastThird}=nightWindow(start,end)
+ const at=reminders({Fajr:end},{Fajr:-15})[0].at
+ const fmt=d=>d.toISOString().slice(11,16)
+ el('night').textContent='Last third begins at '+fmt(lastThird)+' · Fajr reminder at '+fmt(at)+' (15 min early)'
+ }catch{el('night').textContent='Enter both times with Fajr earlier on the clock than Maghrib.'}
+}
+el('sunset').oninput=el('dawn').oninput=showNight
+resetDemo();showNight()
+</script></html>

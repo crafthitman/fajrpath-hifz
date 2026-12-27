@@ -1,0 +1,23 @@
+{
+  "name": "fajrpath-hifz",
+  "version": "0.1.0",
+  "description": "Offline Quran memorization tracking and page-based spaced review",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test.mjs",
+    "prepack": "npm test"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}
